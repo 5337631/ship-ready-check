@@ -1,0 +1,1 @@
+{"dependencies":{"@forge/api":"^8.0.0"},"description":"Ship-Ready Check — a Forge Rovo agent (plus MCP tools) that answers 'can this epic ship?' with a go / no-go checklist.","engines":{"node":">=22"},"license":"UNLICENSED","main":"src/index.js","name":"ship-ready-check","private":true,"scripts":{"test":"node test/selftest.js"},"version":"1.0.0"}

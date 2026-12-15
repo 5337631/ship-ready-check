@@ -1,0 +1,170 @@
+# Ship-Ready Check — Forge app manifest (Codegeist 2026)
+#
+# NOTE: app.id below is a PLACEHOLDER. The main session must run
+# `forge register` once to replace it with the real app ID before
+# `forge deploy`. Nothing in this file requires an account to read/lint.
+
+modules:
+  # ------------------------------------------------------------------
+  # Rovo Agent: the primary entry point (Best Rovo Agent bonus track).
+  # ------------------------------------------------------------------
+  rovo:agent:
+    - key: ship-ready-check-agent
+      name: Ship-Ready Check
+      description: >-
+        Answers "can this epic ship?" by checking Jira work-item completion,
+        unresolved blockers, and whether a Confluence release-notes page exists,
+        then returns a go / no-go checklist that can be posted back to the epic
+        as a comment.
+      # Prompt lives in a resource file (single source of truth):
+      # resources/prompts/ship-ready-check.txt
+      prompt: resource:agent-prompts;prompts/ship-ready-check.txt
+      conversationStarters:
+        - Can epic PROJ-123 ship?
+        - Run a ship-ready check on PROJ-123
+        - Post the readiness summary for PROJ-123
+      actions:
+        - epic-status
+        - blocked-work
+        - release-notes-check
+        - post-readiness-summary
+
+  # ------------------------------------------------------------------
+  # Rovo MCP: the SAME four actions re-exposed as MCP tools, so custom
+  # agents in Rovo Studio (and third-party MCP clients) can call them.
+  # This is what puts the app in scope for the Best MCP App bonus track.
+  # An app may declare at most one rovo:mcp module.
+  # ------------------------------------------------------------------
+  rovo:mcp:
+    - key: ship-ready-check-mcp
+      name: Ship-Ready Check MCP
+      tools:
+        - epic-status
+        - blocked-work
+        - release-notes-check
+        - post-readiness-summary
+
+  # ------------------------------------------------------------------
+  # Actions. Read-only actions use actionVerb: GET; the single write
+  # action (posting a Jira comment) uses POST.
+  # ------------------------------------------------------------------
+  action:
+    - key: epic-status
+      name: Get epic completion status
+      function: epic-status-fn
+      actionVerb: GET
+      description: >-
+        Returns completion counts for a Jira epic: total child work items and
+        subtasks, how many are done, and the percent complete. Call this first
+        when checking whether an epic can ship.
+      inputs:
+        epicKey:
+          title: Epic key
+          type: string
+          required: true
+          description: The Jira issue key of the epic, for example PROJ-123.
+
+    - key: blocked-work
+      name: Get blocked work for an epic
+      function: blocked-work-fn
+      actionVerb: GET
+      description: >-
+        Returns every unfinished work item under a Jira epic that is blocked:
+        items whose status is Blocked, or that have an unresolved "is blocked
+        by" issue link, including the blocking issue and its owner. Call this
+        after epic-status.
+      inputs:
+        epicKey:
+          title: Epic key
+          type: string
+          required: true
+          description: The Jira issue key of the epic, for example PROJ-123.
+
+    - key: release-notes-check
+      name: Check release notes exist
+      function: release-notes-check-fn
+      actionVerb: GET
+      description: >-
+        Searches Confluence for a release-notes page for a Jira epic (a page
+        labelled "release-notes" that mentions the epic, or a page whose title
+        names the epic) and reports whether one exists. Call this after
+        blocked-work.
+      inputs:
+        epicKey:
+          title: Epic key
+          type: string
+          required: true
+          description: The Jira issue key of the epic, for example PROJ-123.
+        releaseLabel:
+          title: Release label
+          type: string
+          required: false
+          description: >-
+            Optional release name or version label to search for instead of the
+            epic key, for example "v2.0".
+
+    - key: post-readiness-summary
+      name: Post readiness summary to epic
+      function: post-summary-fn
+      actionVerb: CREATE
+      description: >-
+        Posts the Ship-Ready Check go / no-go summary as a comment on the Jira
+        epic. This is a WRITE action: only call it after showing the user the
+        checklist and receiving explicit confirmation.
+      inputs:
+        epicKey:
+          title: Epic key
+          type: string
+          required: true
+          description: The Jira issue key of the epic, for example PROJ-123.
+        verdict:
+          title: Verdict
+          type: string
+          required: true
+          description: The readiness verdict, either "GO" or "NO-GO".
+        summary:
+          title: Summary
+          type: string
+          required: false
+          description: >-
+            The checklist text to include in the comment, one line per checklist
+            item. If omitted, the comment contains only the verdict heading.
+
+  function:
+    - key: epic-status-fn
+      handler: index.getEpicStatus
+    - key: blocked-work-fn
+      handler: index.getBlockedWork
+    - key: release-notes-check-fn
+      handler: index.checkReleaseNotes
+    - key: post-summary-fn
+      handler: index.postReadinessSummary
+
+resources:
+  - key: agent-prompts
+    path: resources
+
+# Least-privilege scopes — see README.md "Scope 说明" for the per-scope
+# justification. No external egress (remotes) is declared: every call goes
+# through @forge/api product APIs.
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - search:confluence
+
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/d942db2f-f0c0-46ac-a28b-f484211b8392
+  rovo:
+    tag: shipchk
+    description: "Go/no-go ship-readiness checks for Jira epics:
+      completion, blockers, release notes."
+    keywords:
+      - release-readiness
+      - go-no-go
+      - blockers
+      - ship-check
